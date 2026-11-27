@@ -1,0 +1,8 @@
+shoot.mjs
+out/
+out-test-*/
+competition.json
+requirements.json
+live-*.json
+quota-*.json
+node_modules/
