@@ -65,6 +65,7 @@ export const sfx = {
     tone(audio, 220, 0.09, 'square', 0.12); tone(audio, 185, 0.09, 'square', 0.12, 0.1);
     tone(audio, 220, 0.09, 'square', 0.12, 0.2); tone(audio, 165, 0.14, 'square', 0.12, 0.3);
   },
+  gravy(audio) { tone(audio, 392, 0.12, 'triangle', 0.22, 0, 784); tone(audio, 1046, 0.18, 'triangle', 0.2, 0.1); },
   hide(audio) { noise(audio, 0.3, 0.1, 0, 900); },
   bell(audio) {
     // The dinner bell: three tolls.

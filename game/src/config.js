@@ -35,7 +35,9 @@ export const PHYSICS = {
 };
 
 // Speed curve (px/s): the world scrolls, Biscuit stays near TURKEY_X.
-export const SPEED = { base: 380, perMetre: 0.09, max: 620, mudFactor: 0.45 };
+// v2: a steeper ramp — the run gets genuinely faster, so late-stage
+// timing windows tighten and a good run can still stumble.
+export const SPEED = { base: 395, perMetre: 0.13, max: 690, mudFactor: 0.45 };
 
 // The farmer behind Biscuit, in metres of gap. 0 = caught.
 export const FARMER = {
@@ -61,6 +63,10 @@ export const OBSTACLES = {
   grate: { h: 26, w: 130, verb: 'jump', stages: ['kitchen'], floor: true },
   pin: { h: 34, w: 84, verb: 'jump', stages: ['kitchen'] },
   mud: { h: 10, w: 150, verb: 'jump', stages: ['farmyard', 'cornfield'], floor: true, soft: true },
+  // v2 hazards: a rake left tines-up in the yard, and a spring trap the
+  // farmer sets on the run — both jumped, never ducked under.
+  rake: { h: 58, w: 76, verb: 'jump', stages: ['farmyard', 'cornfield', 'forest'] },
+  trap: { h: 16, w: 96, verb: 'jump', stages: ['farmyard', 'cornfield', 'kitchen'], floor: true },
 };
 
 // Pickups.
@@ -68,7 +74,13 @@ export const PICKUPS = {
   corn: { score: 50, w: 34, h: 44 },
   pie: { score: 100, w: 40, h: 30 },
   feather: { score: 25, w: 30, h: 40 }, // golden feather: +1 decoy
+  gravy: { score: 150, w: 44, h: 36 }, // gravy boat: greases Biscuit (see powerups.js)
 };
+
+// Gravy power-up: while it lasts Biscuit is greased — the farmer slips,
+// the gap regenerates twice as fast, and Biscuit glows gold.
+export const GRAVY_DURATION_S = 6;
+export const GRAVY_GAP_BONUS = 15;
 
 // Scoring.
 export const SCORE = {

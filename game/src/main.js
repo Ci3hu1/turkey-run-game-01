@@ -50,11 +50,6 @@ if (shot) {
   // Screenshot mode: stage the scene, render a few frames, signal ready.
   const staged = stageShot(shot, seed);
   if (staged) {
-    if (shot === 'cover') {
-      // The tense moment: the farmer right on Biscuit's tail.
-      staged.world.farmer.gap = 24;
-      staged.world.farmer.alert = '!';
-    }
     const draw = {
       title: () => drawTitle(ctx, staged.world),
       play: () => drawWorld(ctx, staged.world),

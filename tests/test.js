@@ -7,11 +7,12 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STAGES, GOAL_M, PHYSICS, GROUND_Y, TURKEY_X, speedAt, gradeFor } from '../game/src/config.js';
+import { STAGES, GOAL_M, PHYSICS, GROUND_Y, TURKEY_X, speedAt, gradeFor, OBSTACLES } from '../game/src/config.js';
+import { gravyActive, gravySecondsLeft } from '../game/src/powerups.js';
 import { createTurkey, updateTurkey, turkeyBox } from '../game/src/turkey.js';
 import { createFarmer, farmerUpdate, farmerCaught } from '../game/src/farmer.js';
 import {
-  createWorld, updateWorld, distanceM, knifeBox, nearHaystack,
+  createWorld, updateWorld, distanceM, knifeBox, knifeCycleRate, nearHaystack,
 } from '../game/src/world.js';
 import { autopilotInput } from '../game/src/autopilot.js';
 
@@ -144,18 +145,28 @@ test('autopilot: a full run is winnable without ever hiding or decoying', { time
   assert.equal(w.outcome, 'escaped', `no-decoy run ended ${w.outcome} at ${distanceM(w).toFixed(0)} m`);
 });
 
-test('spawn fairness: consecutive obstacles are always at least 340 px apart', { timeout: 60000 }, () => {
+test('spawn fairness: consecutive obstacles are always at least 340 px apart, except the designed kitchen knife combo (gap >= 150 px)', { timeout: 60000 }, () => {
   const w = createWorld(7);
   let minGap = Infinity;
+  let minComboGap = Infinity;
   for (let i = 0; i < 60 * 240; i += 1) {
     updateWorld(w, autopilotInput(w), STEP);
     const sorted = [...w.obstacles].sort((a, b) => a.x - b.x);
     for (let j = 1; j < sorted.length; j += 1) {
-      minGap = Math.min(minGap, sorted[j].x - (sorted[j - 1].x + sorted[j - 1].w));
+      const gap = sorted[j].x - (sorted[j - 1].x + sorted[j - 1].w);
+      // Kitchen combo: a knife hung just past a jump obstacle, a
+      // readable pattern (jump early, land short, duck) — the one
+      // designed exception to the 340 px rule, still >= 150 px.
+      if (sorted[j].kind === 'knife' && sorted[j - 1].kind !== 'knife') {
+        minComboGap = Math.min(minComboGap, gap);
+      } else {
+        minGap = Math.min(minGap, gap);
+      }
     }
     if (w.over) break;
   }
   assert.ok(minGap >= 340, `min obstacle gap ${minGap.toFixed(0)} px must stay >= 340 px`);
+  assert.ok(minComboGap >= 150, `min combo gap ${minComboGap.toFixed(0)} px must stay >= 150 px`);
 });
 
 test('grades: S needs full feathers and time, C is the floor', () => {
@@ -164,6 +175,76 @@ test('grades: S needs full feathers and time, C is the floor', () => {
   assert.equal(gradeFor(2, 5, 1), 'A');
   assert.equal(gradeFor(1, 5, 2), 'B');
   assert.equal(gradeFor(0, 0, 3), 'C');
+});
+
+// ---- v2: harder + fairer, gravy power-up, new hazards ----
+
+test('v2 difficulty: speed ramp is steeper and the knife swings faster late in the run', () => {
+  assert.ok(speedAt(GOAL_M) > 600, `top speed ${speedAt(GOAL_M)} must clear 600 px/s (v1: 524)`);
+  assert.ok(speedAt(GOAL_M) - speedAt(0) > 200, 'ramp must gain > 200 px/s over the run');
+  assert.ok(knifeCycleRate(1600) > knifeCycleRate(0), 'knife must swing faster at 1600 m than at 0 m');
+  assert.equal(knifeCycleRate(0), 0.9, 'v1 knife rate kept at the start');
+});
+
+test('v2 hazards: a rake and a trap are jump obstacles that stumble a standing turkey', () => {
+  for (const kind of ['rake', 'trap']) {
+    const cfg = OBSTACLES[kind];
+    assert.equal(cfg.verb, 'jump', `${kind} must be beaten by jumping`);
+    const w = createWorld(7);
+    w.obstacles.push({
+      kind, x: TURKEY_X + 10, w: cfg.w, h: cfg.h, verb: 'jump',
+      phase: 0, hit: false, mudApplied: false,
+    });
+    updateWorld(w, IDLE, STEP);
+    assert.ok(w.events.includes('stumble'), `standing into a ${kind} must stumble`);
+    assert.equal(w.feathers, 2);
+  }
+});
+
+test('v2 hazards: jumping clean over a trap is safe', () => {
+  const w = createWorld(7);
+  w.obstacles.push({
+    kind: 'trap', x: TURKEY_X + 10, w: 96, h: 16, verb: 'jump',
+    phase: 0, hit: false, mudApplied: false,
+  });
+  // Turkey high in the air, above the trap's teeth.
+  w.turkey.y = GROUND_Y - PHYSICS.standHeight - 120;
+  w.turkey.grounded = false;
+  w.turkey.vy = 0;
+  updateWorld(w, IDLE, STEP);
+  assert.ok(!w.events.includes('stumble'), 'an airborne turkey must clear a floor trap');
+});
+
+test('v2 gravy: drinking a gravy boat greases Biscuit — gap bonus, 6 s glow, then it wears off', () => {
+  const w = createWorld(7);
+  w.farmer.gap = 40;
+  w.pickups.push({ kind: 'gravy', x: TURKEY_X + 10, y: GROUND_Y - 52, w: 44, h: 36, taken: false });
+  updateWorld(w, IDLE, STEP);
+  assert.ok(w.events.includes('gravy'), 'running through a gravy boat must trigger it');
+  assert.ok(gravyActive(w), 'gravy must be active after pickup');
+  assert.equal(gravySecondsLeft(w), 6, 'gravy lasts 6 s');
+  assert.ok(w.farmer.gap > 40, `gravy must win farmer gap (now ${w.farmer.gap})`);
+  assert.equal(w.gravyEaten, 1);
+  for (let i = 0; i < 60 * 7; i += 1) updateWorld(w, IDLE, STEP);
+  assert.ok(!gravyActive(w), 'gravy must wear off after 6 s');
+});
+
+test('v2 gravy: a full autopilot run collects gravy boats', { timeout: 60000 }, () => {
+  const w = runWorld(7, 400);
+  assert.equal(w.outcome, 'escaped');
+  assert.ok(w.gravyEaten >= 1, `autopilot should drink gravy (ate ${w.gravyEaten})`);
+});
+
+test('v2 difficulty: the autopilot stumbles on hard seeds but still escapes', { timeout: 60000 }, () => {
+  // Seeds 7 and 14 (measured): the kitchen knife combo catches the
+  // fixed-timing autopilot mid-jump once, costing a feather — and the
+  // run is still winnable. v1's autopilot never stumbled on any seed.
+  for (const seed of [7, 14]) {
+    const w = runWorld(seed, 400);
+    assert.equal(w.outcome, 'escaped', `seed ${seed}: outcome ${w.outcome} at ${distanceM(w).toFixed(0)} m`);
+    assert.ok(w.stumbled >= 1, `seed ${seed}: autopilot must stumble at least once (stumbled ${w.stumbled})`);
+    assert.ok(w.feathers >= 1, `seed ${seed}: must finish with a feather left`);
+  }
 });
 
 test('main.ts: two runs write identical output with a dossier', { timeout: 60000 }, () => {

@@ -32,6 +32,7 @@ function playSounds(game, events) {
   if (events.includes('feather')) sfx.feather(a);
   if (events.includes('stumble')) sfx.stumble(a);
   if (events.includes('gobble')) sfx.gobble(a);
+  if (events.includes('gravy')) sfx.gravy(a);
   if (events.includes('hide')) sfx.hide(a);
   if (events.includes('bell')) sfx.bell(a);
   if (events.includes('land')) sfx.land(a);

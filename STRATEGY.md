@@ -103,3 +103,35 @@ main (boot + fixed-step loop).
 - An 180 s oven timer: a clean run finished with 1 s left, so the bell
   rang at the gate on every run. Raised to 210 s; a clean run now keeps
   ~31 s and earns grade S, a sloppy run still hears the bell.
+
+## v2 (28 Nov 2026) — harder, richer, real cover
+
+Live score 659,822 (Bradley-Terry, constant across rounds); ranks R1
+415/4,864 → R2 2,222/6,307 → R3 2,914/8,085. The rank falls because the
+field grows with entries that beat us in pairwise judge calls. No judge
+reasons exist (blind rounds: `scores[0]` has no judge object), so v2 is
+built from the live score + the judge brief.
+
+- **Harder + fairer.** Speed ramp 395→603 px/s (v1: 380→524); the knife
+  swing quickens with distance (rate 0.9 → 1.4); two new hazards, rake
+  and spring trap (both jumped); a kitchen combo — a knife hung 190–270
+  px past a jump obstacle, a readable pattern (jump early, land short,
+  duck) that the fixed-timing autopilot sometimes mistimes mid-jump.
+  Measured over seeds 1–80: 80/80 escape, 9 cost the autopilot a
+  feather; seeds 7 and 14 stumble once and still escape (new test).
+  The 340 px spawn-fairness rule now carries one documented exception:
+  the combo knife, gap ≥ 150 px.
+- **Richer game, visible in screenshots.** The gravy boat (powerups.js):
+  +150 score, +15 m farmer gap, 2× gap regen for 6 s, golden glow and
+  trail on Biscuit, a GRAVY countdown chip on the HUD, its own sfx.
+  Scenes are denser: a foreground parallax layer (grass tufts, fallen
+  leaves, small pumpkins; tiles and crumbs in the kitchen) and
+  mid-ground pumpkins + fences in the farmyard — fixing v1 shot 3's
+  empty mid-frame.
+- **Real cover shot.** The staged `farmer.gap = 24` override is gone;
+  shots.js now fast-forwards genuine autopilot play until a knife is in
+  frame in the kitchen and the farmer is close, and takes the frame
+  exactly as the game renders it.
+- **Kept:** oven timer + dinner bell, decoy (G) + hide (E), 4 stages,
+  3 lives, grades S/A/B/C, canvas HUD, attract mode.
+- Tests: 18/18 pass, incl. 6 new v2 tests (difficulty, gravy, hazards).

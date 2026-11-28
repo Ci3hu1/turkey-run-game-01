@@ -8,6 +8,7 @@ import {
 import { createRandom, pick } from './random.js';
 import { createTurkey, updateTurkey, turkeyBox, turkeyStumble, turkeyHide } from './turkey.js';
 import { createFarmer, farmerUpdate, farmerEnrage, farmerCaught } from './farmer.js';
+import { gravyActive, collectGravy, updateGravy, maybeSpawnGravy } from './powerups.js';
 
 const SPAWN_X = VIEW_W + 120;
 
@@ -38,6 +39,9 @@ export function createWorld(seed) {
     timeBonus: 0,
     lastFeatherM: 0,
     lastPieM: 0,
+    lastGravyM: 0,
+    gravyTimer: 0,
+    gravyEaten: 0,
     mudSlow: false,
     events: [],
   };
@@ -48,10 +52,10 @@ export function distanceM(w) {
 }
 
 function kindsFor(stageId) {
-  if (stageId === 'farmyard') return ['fence', 'pumpkin', 'mud', 'fence', 'pumpkin'];
-  if (stageId === 'cornfield') return ['bale', 'cornwall', 'fence', 'pumpkin', 'mud'];
-  if (stageId === 'kitchen') return ['knife', 'grate', 'pin', 'knife', 'grate'];
-  return ['pumpkin', 'fence', 'pumpkin'];
+  if (stageId === 'farmyard') return ['fence', 'pumpkin', 'mud', 'rake', 'fence', 'trap', 'pumpkin'];
+  if (stageId === 'cornfield') return ['bale', 'cornwall', 'fence', 'pumpkin', 'mud', 'rake', 'trap'];
+  if (stageId === 'kitchen') return ['knife', 'grate', 'pin', 'knife', 'trap', 'grate'];
+  return ['pumpkin', 'fence', 'rake', 'pumpkin'];
 }
 
 function spawnObstacle(w, x) {
@@ -66,6 +70,17 @@ function spawnObstacle(w, x) {
   // A haystack (hide spot) sometimes follows an obstacle in the fields.
   if ((stage.id === 'farmyard' || stage.id === 'cornfield') && w.rng() < 0.3) {
     w.haystacks.push({ x: x + 280, w: 96 });
+  }
+  // Kitchen combo (v2): a swinging knife hung just past a jump
+  // obstacle. Biscuit is still in the air over it, and ducking is
+  // impossible mid-jump — so the jump's timing has to be right, and at
+  // high speed the window is tight enough to cost a stumble sometimes.
+  if (stage.id === 'kitchen' && kind !== 'knife' && w.rng() < 0.08) {
+    w.obstacles.push({
+      kind: 'knife', x: x + cfg.w + 190 + w.rng() * 80, w: 30, h: 150,
+      verb: 'duck', floor: false, soft: false, rolls: false,
+      phase: w.rng() * Math.PI * 2, hit: false, mudApplied: false,
+    });
   }
   // Corn arc after most obstacles; golden feather and pie on a schedule.
   const dm = distanceM(w);
@@ -87,6 +102,7 @@ function spawnObstacle(w, x) {
     w.lastPieM = dm;
     w.pickups.push({ kind: 'pie', x: x + 340, y: GROUND_Y - 150, w: 40, h: 30, taken: false });
   }
+  maybeSpawnGravy(w, x + 430, dm);
 }
 
 function maybeSpawn(w) {
@@ -97,19 +113,26 @@ function maybeSpawn(w) {
   spawnObstacle(w, x);
 }
 
-function knifeDanger(ob, time) {
+// The carving knife swings faster the further Biscuit has run: the
+// kitchen's timing window tightens with distance. distanceM defaults to
+// 0 (the v1 rate) so a bare call keeps the old behaviour.
+export function knifeCycleRate(distanceM = 0) {
+  return 0.9 + Math.min(0.5, (distanceM / GOAL_M) * 0.5);
+}
+
+function knifeDanger(ob, time, distanceM = 0) {
   // The blade swings down for part of each cycle: standing under it then hurts.
-  const cycle = ((time * 0.9 + ob.phase) % (Math.PI * 2)) / (Math.PI * 2);
+  const cycle = ((time * knifeCycleRate(distanceM) + ob.phase) % (Math.PI * 2)) / (Math.PI * 2);
   return cycle > 0.35;
 }
 
-export function knifeBox(ob, time) {
+export function knifeBox(ob, time, distanceM = 0) {
   // Danger band at neck height while the blade is down.
-  return { x: ob.x, y: GROUND_Y - 78, w: ob.w, h: 20, down: knifeDanger(ob, time) };
+  return { x: ob.x, y: GROUND_Y - 78, w: ob.w, h: 20, down: knifeDanger(ob, time, distanceM) };
 }
 
-export function knifeIsDown(ob, time) {
-  return knifeDanger(ob, time);
+export function knifeIsDown(ob, time, distanceM = 0) {
+  return knifeDanger(ob, time, distanceM);
 }
 
 function overlap(a, b) {
@@ -127,6 +150,7 @@ export function updateWorld(w, input, dt) {
 
   // The oven timer only ticks while the run is live.
   w.timer -= dt;
+  updateGravy(w, dt);
   if (w.timer <= 0 && !w.bellRung) {
     w.bellRung = true;
     w.timer = 0;
@@ -179,7 +203,7 @@ export function updateWorld(w, input, dt) {
   for (const ob of w.obstacles) {
     if (ob.hit) continue;
     if (ob.kind === 'knife') {
-      const kb = knifeBox(ob, w.time);
+      const kb = knifeBox(ob, w.time, dm);
       if (kb.down && overlap(box, kb)) {
         ob.hit = true;
         stumbled = true;
@@ -220,8 +244,24 @@ export function updateWorld(w, input, dt) {
         w.decoys = Math.min(DECOYS_MAX, w.decoys + 1);
         w.events.push('feather');
       }
+      if (p.kind === 'gravy') {
+        // The farmer slips on the grease: a chunk of gap at once, and
+        // the gap then regenerates twice as fast while it lasts.
+        const bonus = collectGravy(w);
+        w.farmer.gap = Math.min(90, w.farmer.gap + bonus);
+        w.events.push('pickup');
+        burst(w, p.x + 22, p.y + 18, '#ffd94a', 10);
+      }
       burst(w, p.x + 15, p.y + 15, '#ffd94a', 6);
     }
+  }
+
+  // Greased Biscuit leaves a golden trail.
+  if (gravyActive(w) && w.rng() < 0.35) {
+    w.particles.push({
+      x: t.x + 8, y: GROUND_Y - 20 - w.rng() * 40,
+      vx: -60, vy: -20, life: 0.5, age: 0, color: '#ffd94a', size: 4,
+    });
   }
 
   // The farmer behind.
@@ -231,6 +271,7 @@ export function updateWorld(w, input, dt) {
     decoy: decoyEvent,
     hid: hidEvent,
     runningClean: !w.events.includes('stumble') && !t.hidden,
+    gravyBoost: gravyActive(w),
   });
 
   // Score: distance pay plus pickups.

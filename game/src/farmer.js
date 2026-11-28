@@ -50,7 +50,8 @@ export function farmerUpdate(f, dt, events) {
     f.gap -= FARMER.enragedDecay * dt;
     f.alert = '!';
   } else if (events.runningClean) {
-    f.gap += FARMER.regenPerSec * dt;
+    // Greased Biscuit pulls away twice as fast.
+    f.gap += FARMER.regenPerSec * (events.gravyBoost ? 2 : 1) * dt;
     f.alert = null;
   }
   if (f.gap > FARMER.gapMax) f.gap = FARMER.gapMax;

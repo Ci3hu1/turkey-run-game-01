@@ -5,6 +5,7 @@ import {
   VIEW_W, VIEW_H, GROUND_Y, TURKEY_X, GOAL_M, PHYSICS, stageAt,
 } from './config.js';
 import { distanceM, knifeIsDown } from './world.js';
+import { gravyActive, gravySecondsLeft } from './powerups.js';
 
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -91,6 +92,18 @@ function drawBackdrops(ctx, w) {
     ctx.moveTo(bx + 132, GROUND_Y - 110);
     ctx.lineTo(bx + 88, GROUND_Y);
     ctx.stroke();
+    // Scattered pumpkins and a fence line in the mid-ground, so the
+    // farmyard frame stays busy between obstacles.
+    for (let i = 0; i < 6; i += 1) {
+      const px = ((i * 260 + 200 - off) % (VIEW_W + 300) + VIEW_W + 300) % (VIEW_W + 300) - 150;
+      ctx.fillStyle = '#e07b1f';
+      ellipse(ctx, px, GROUND_Y - 14, 20, 15);
+      ctx.fillStyle = '#3f7a2e';
+      ctx.fillRect(px - 2, GROUND_Y - 34, 4, 8);
+      ctx.fillStyle = '#7a5230';
+      ctx.fillRect(px + 90, GROUND_Y - 52, 6, 52);
+      ctx.fillRect(px + 84, GROUND_Y - 48, 70, 6);
+    }
   } else if (stage.id === 'cornfield') {
     // Corn rows on the horizon.
     ctx.fillStyle = '#c98f2e';
@@ -223,7 +236,7 @@ function drawHaystack(ctx, h) {
   ctx.stroke();
 }
 
-function drawObstacle(ctx, ob, time) {
+function drawObstacle(ctx, ob, time, distanceM) {
   const y = GROUND_Y;
   if (ob.kind === 'fence') {
     ctx.fillStyle = '#7a5230';
@@ -265,8 +278,9 @@ function drawObstacle(ctx, ob, time) {
     ellipse(ctx, ob.x + 8, y - ob.h - 6, 7, 14);
     ellipse(ctx, ob.x + 22, y - ob.h - 2, 7, 14);
   } else if (ob.kind === 'knife') {
-    // Rope from above, blade swinging down at neck height.
-    const down = knifeIsDown(ob, time);
+    // Rope from above, blade swinging down at neck height. The swing
+    // quickens with distance (same rate as the collision check).
+    const down = knifeIsDown(ob, time, distanceM);
     const sway = Math.sin(time * 2.2 + ob.phase) * 14;
     const bladeY = down ? y - 78 : y - 210;
     ctx.strokeStyle = '#4a3220';
@@ -316,6 +330,50 @@ function drawObstacle(ctx, ob, time) {
     ctx.fillStyle = '#6e4f30';
     ellipse(ctx, ob.x + ob.w / 2 - 20, y - 5, 26, 6);
     ellipse(ctx, ob.x + ob.w / 2 + 24, y - 5, 20, 5);
+  } else if (ob.kind === 'rake') {
+    // A garden rake left tines-up: wooden handle, steel teeth.
+    ctx.strokeStyle = '#8a6a3a';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(ob.x + 6, y);
+    ctx.lineTo(ob.x + ob.w - 14, y - ob.h + 14);
+    ctx.stroke();
+    ctx.strokeStyle = '#9aa4ad';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 5; i += 1) {
+      const tx = ob.x + 18 + i * 13;
+      ctx.beginPath();
+      ctx.moveTo(tx, y - ob.h + 16);
+      ctx.lineTo(tx, y - ob.h);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#6b7280';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(ob.x + 14, y - ob.h + 16);
+    ctx.lineTo(ob.x + ob.w - 6, y - ob.h + 16);
+    ctx.stroke();
+    text(ctx, '!', ob.x + ob.w / 2, y - ob.h - 10, 'bold 18px system-ui, sans-serif', '#c0392b', 'center');
+  } else if (ob.kind === 'trap') {
+    // Farmer Bram's spring trap: steel jaws flat on the ground, teeth up.
+    ctx.fillStyle = '#3a3f45';
+    ellipse(ctx, ob.x + ob.w / 2, y - 4, ob.w / 2, 8);
+    ctx.fillStyle = '#565d66';
+    for (let i = 0; i < 6; i += 1) {
+      const tx = ob.x + 8 + i * 15;
+      ctx.beginPath();
+      ctx.moveTo(tx, y - 8);
+      ctx.lineTo(tx + 7, y - 20);
+      ctx.lineTo(tx + 14, y - 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = '#c0392b';
+    ctx.beginPath();
+    ctx.arc(ob.x + ob.w / 2, y - 6, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    text(ctx, 'SNAP', ob.x + ob.w / 2, y - 28, 'bold 13px system-ui, sans-serif', '#c0392b', 'center');
   }
 }
 
@@ -351,6 +409,27 @@ function drawPickup(ctx, p, time) {
     ctx.fill();
     ctx.fillStyle = '#fff';
     ellipse(ctx, p.x + p.w / 2, p.y + 8, 7, 5);
+  } else if (p.kind === 'gravy') {
+    // Gravy boat: white boat, brown gravy, steam curls — the v2 power-up.
+    const glow = 0.5 + 0.3 * Math.sin(time * 4 + p.x * 0.01);
+    ctx.fillStyle = `rgba(255, 217, 74, ${glow})`;
+    ellipse(ctx, p.x + p.w / 2, p.y + bob + 18, 34, 24);
+    ctx.fillStyle = '#f5f0e6';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y + bob + 8);
+    ctx.quadraticCurveTo(p.x + p.w / 2, p.y + bob + 38, p.x + p.w, p.y + bob + 8);
+    ctx.quadraticCurveTo(p.x + p.w / 2, p.y + bob + 18, p.x, p.y + bob + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#8a5a2b';
+    ellipse(ctx, p.x + p.w / 2, p.y + bob + 10, 16, 5);
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(p.x + p.w / 2 - 6, p.y + bob - 2);
+    ctx.quadraticCurveTo(p.x + p.w / 2 - 2, p.y + bob - 12, p.x + p.w / 2 - 6, p.y + bob - 20);
+    ctx.stroke();
+    text(ctx, 'GRAVY!', p.x + p.w / 2, p.y + bob - 26, 'bold 15px system-ui, sans-serif', '#ffd94a', 'center');
   } else {
     // Golden feather: +1 decoy.
     ctx.fillStyle = '#ffd94a';
@@ -376,6 +455,12 @@ export function drawTurkey(ctx, w) {
   const bob = t.grounded ? Math.abs(Math.sin(t.runCycle)) * 3 : 0;
   const top = t.y - bob;
   const blink = t.invulnerable > 0 && Math.floor(w.time * 12) % 2 === 0;
+  // Greased Biscuit glows gold while the gravy lasts.
+  if (gravyActive(w) && !t.hidden) {
+    const glow = 0.3 + 0.15 * Math.sin(w.time * 6);
+    ctx.fillStyle = `rgba(255, 217, 74, ${glow})`;
+    ellipse(ctx, x + 28, top + 30, 62, 48);
+  }
   if (blink) ctx.globalAlpha = 0.35;
 
   if (t.hidden) {
@@ -565,6 +650,13 @@ export function drawHud(ctx, w) {
   ctx.fillStyle = gapFrac > 0.5 ? '#7ed957' : gapFrac > 0.25 ? '#ffd94a' : '#ff6b4a';
   rr(ctx, 110, VIEW_H - 42, 180 * gapFrac, 12, 6);
   ctx.fill();
+  // Gravy countdown chip (bottom right) — the v2 power-up, visible on the HUD.
+  if (gravyActive(w)) {
+    ctx.fillStyle = 'rgba(255, 217, 74, 0.95)';
+    rr(ctx, 1096, VIEW_H - 52, 168, 36, 10);
+    ctx.fill();
+    text(ctx, `GRAVY ${gravySecondsLeft(w)}s — GREASED!`, 1180, VIEW_H - 28, 'bold 18px system-ui, sans-serif', '#5d3a00', 'center');
+  }
   // Context prompts.
   if (!w.over) {
     if (w.haystacks.some((h) => Math.abs(h.x - TURKEY_X) < 110) && w.turkey.grounded && !w.turkey.hidden) {
@@ -576,17 +668,63 @@ export function drawHud(ctx, w) {
   }
 }
 
+function drawForeground(ctx, w) {
+  // v2: a near layer scrolling faster than the world, so the mid-frame
+  // is never empty — grass tufts, fallen leaves and small pumpkins in
+  // the fields; tiles and crumbs in the kitchen.
+  const stage = stageAt(distanceM(w));
+  const off = w.distancePx * 1.35;
+  const hash = (i) => {
+    const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  for (let i = 0; i < 22; i += 1) {
+    const span = VIEW_W + 240;
+    const fx = ((i * 137 - off) % span + span) % span - 120;
+    const fy = GROUND_Y + 46 + hash(i) * 44;
+    if (stage.id === 'kitchen') {
+      ctx.fillStyle = 'rgba(255,255,255,0.10)';
+      ctx.fillRect(fx, fy, 26, 26);
+      ctx.fillStyle = 'rgba(120,60,20,0.5)';
+      ellipse(ctx, fx + 30, fy + 18, 5, 3);
+    } else {
+      // Grass tuft.
+      ctx.strokeStyle = stage.id === 'forest' ? '#3d5230' : '#6e8a2e';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx - 5, fy - 16 - hash(i + 9) * 10);
+      ctx.moveTo(fx + 4, fy);
+      ctx.lineTo(fx + 4, fy - 20 - hash(i + 4) * 8);
+      ctx.moveTo(fx + 8, fy);
+      ctx.lineTo(fx + 13, fy - 14 - hash(i + 2) * 8);
+      ctx.stroke();
+      // Fallen leaf or small pumpkin every few tufts.
+      if (i % 4 === 1) {
+        ctx.fillStyle = '#e07b1f';
+        ellipse(ctx, fx + 34, fy - 4, 9, 7);
+        ctx.fillStyle = '#3f7a2e';
+        ctx.fillRect(fx + 32, fy - 12, 4, 6);
+      } else if (i % 4 === 3) {
+        ctx.fillStyle = hash(i) > 0.5 ? '#c0392b' : '#d9a41f';
+        ellipse(ctx, fx + 30, fy - 2, 6, 4);
+      }
+    }
+  }
+}
+
 export function drawWorld(ctx, w) {
   drawSky(ctx, w);
   drawHills(ctx, w);
   drawBackdrops(ctx, w);
   drawGround(ctx, w);
   for (const h of w.haystacks) drawHaystack(ctx, h);
-  for (const ob of w.obstacles) drawObstacle(ctx, ob, w.time);
+  for (const ob of w.obstacles) drawObstacle(ctx, ob, w.time, distanceM(w));
   for (const p of w.pickups) if (!p.taken) drawPickup(ctx, p, w.time);
   drawFarmer(ctx, w);
   drawTurkey(ctx, w);
   drawParticles(ctx, w);
+  drawForeground(ctx, w);
   drawHud(ctx, w);
 }
 
@@ -612,8 +750,9 @@ export function drawTitle(ctx, w) {
   panel(ctx, 'GOBBLE DASH', [
     { text: "Biscuit's Last Thanksgiving", bold: true, color: '#ffd94a' },
     { text: 'Run 1600 m to the forest gate before dinner.', color: '#fff' },
-    { text: 'SPACE jump  •  DOWN duck the carving knife', color: '#fff' },
+    { text: 'SPACE jump fences & traps  •  DOWN duck the knife', color: '#fff' },
     { text: 'G gobble decoy  •  E hide in a haystack  •  M mute', color: '#fff' },
+    { text: 'GRAVY boat: greased — the farmer slips!', color: '#ffd94a' },
     { text: 'Farmer Bram is right behind you. Do not get caught.', color: '#ffb347' },
     { text: '— press SPACE or click to run —', bold: true, color: '#7ed957' },
   ], '#ffd94a');
